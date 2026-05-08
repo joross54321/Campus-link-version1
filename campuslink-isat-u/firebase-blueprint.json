@@ -1,0 +1,89 @@
+{
+  "entities": {
+    "User": {
+      "title": "User",
+      "description": "System user with role-based access",
+      "type": "object",
+      "properties": {
+        "studentId": { "type": "string", "description": "Unique student identifier" },
+        "surname": { "type": "string", "description": "User's surname used as initial password" },
+        "firstName": { "type": "string" },
+        "lastName": { "type": "string" },
+        "role": { "type": "string", "enum": ["student", "professor", "registrar"] },
+        "college": { "type": "string" },
+        "program": { "type": "string" },
+        "yearLevel": { "type": "number" },
+        "address": { "type": "string" },
+        "contact": { "type": "string" },
+        "email": { "type": "string" },
+        "maxUnits": { "type": "number", "description": "Maximum units allowable for enrollment" }
+      },
+      "required": ["studentId", "surname", "role"]
+    },
+    "Course": {
+      "title": "Course",
+      "description": "Academic course/subject details",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string" },
+        "title": { "type": "string" },
+        "units": { "type": "number" },
+        "prerequisites": { "type": "array", "items": { "type": "string" } },
+        "semester": { "type": "number" },
+        "yearLevel": { "type": "number" },
+        "college": { "type": "string" },
+        "program": { "type": "string" },
+        "slots": { "type": "number" },
+        "enrolled": { "type": "number" }
+      },
+      "required": ["code", "title", "units"]
+    },
+    "AcademicTerm": {
+      "title": "Academic Term",
+      "description": "Details about the current school year and semester",
+      "type": "object",
+      "properties": {
+        "schoolYear": { "type": "string" },
+        "semester": { "type": "string", "enum": ["1st", "2nd", "Summer"] },
+        "midtermDate": { "type": "string", "format": "date-time" },
+        "isActive": { "type": "boolean" }
+      },
+      "required": ["schoolYear", "semester", "isActive"]
+    },
+    "Enrollment": {
+      "title": "Enrollment",
+      "description": "Student course enrollment record",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "termId": { "type": "string" },
+        "courseIds": { "type": "array", "items": { "type": "string" } },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "submittedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "termId", "courseIds"]
+    },
+    "Grade": {
+      "title": "Grade",
+      "description": "Student grade for a specific course",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "courseId": { "type": "string" },
+        "termId": { "type": "string" },
+        "numericGrade": { "type": "number" },
+        "status": { "type": "string", "enum": ["draft", "posted"] },
+        "professorId": { "type": "string" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "courseId", "termId", "numericGrade", "status"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": { "schema": "User", "description": "User profiles" },
+    "/courses/{courseId}": { "schema": "Course", "description": "Course catalog" },
+    "/academicTerms/{termId}": { "schema": "AcademicTerm", "description": "Academic terms control" },
+    "/enrollments/{enrollmentId}": { "schema": "Enrollment", "description": "Student enrollments" },
+    "/grades/{gradeId}": { "schema": "Grade", "description": "Student grades" }
+  }
+}

@@ -1,0 +1,108 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 0. Default Deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // 3. Path Variable Hardening & Primitives
+    function isValidId(id) {
+      return id is string && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+    function isSignedIn() {
+      return request.auth != null;
+    }
+    function incoming() {
+      return request.resource.data;
+    }
+    function existing() {
+      return resource.data;
+    }
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    // Role-based helpers (Requires looking up user doc)
+    function getUserData() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+    function hasRole(role) {
+      return isSignedIn() && getUserData().role == role;
+    }
+
+    // 2. Validation Blueprints
+    function isValidUser(data) {
+      return data.keys().hasAll(['studentId', 'surname', 'role']) &&
+             data.studentId is string && data.studentId.size() <= 20 &&
+             data.surname is string && data.surname.size() <= 100 &&
+             data.role in ['student', 'professor', 'registrar'] &&
+             (!('email' in data) || (data.email is string && data.email.size() <= 128)) &&
+             (!('contact' in data) || (data.contact is string && data.contact.size() <= 20));
+    }
+
+    function isValidCourse(data) {
+      return data.keys().hasAll(['code', 'title', 'units']) &&
+             data.code is string && data.code.size() <= 20 &&
+             data.title is string && data.title.size() <= 200 &&
+             data.units is number && data.units >= 0 && data.units <= 10;
+    }
+
+    function isValidEnrollment(data) {
+      return data.keys().hasAll(['userId', 'termId', 'courseIds']) &&
+             data.userId == request.auth.uid &&
+             data.termId is string &&
+             data.courseIds is list && data.courseIds.size() <= 15 &&
+             (!('status' in data) || data.status in ['pending', 'approved', 'rejected']);
+    }
+
+    function isValidGrade(data) {
+      return data.keys().hasAll(['userId', 'courseId', 'termId', 'numericGrade', 'status']) &&
+             data.numericGrade is number && data.numericGrade >= 1.0 && data.numericGrade <= 5.0 &&
+             data.status in ['draft', 'posted'];
+    }
+
+    // 4. Match Blocks
+    match /users/{userId} {
+      allow get: if isOwner(userId) || hasRole('registrar') || hasRole('professor');
+      allow list: if hasRole('registrar') || (isSignedIn() && resource.data.studentId == userId); // List restricted
+      
+      allow create: if isSignedIn() && isOwner(userId) && isValidUser(incoming()) && incoming().role == 'student';
+      allow update: if isOwner(userId) && isValidUser(incoming()) && 
+                    incoming().role == existing().role && // Prevent role escalation
+                    incoming().studentId == existing().studentId; // Immutable ID
+    }
+
+    match /courses/{courseId} {
+      allow read: if isSignedIn();
+      allow write: if hasRole('registrar') && isValidCourse(incoming());
+    }
+
+    match /academicTerms/{termId} {
+      allow read: if isSignedIn();
+      allow write: if hasRole('registrar');
+    }
+
+    match /enrollments/{enrollmentId} {
+      allow get: if isOwner(existing().userId) || hasRole('registrar');
+      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || hasRole('registrar'));
+      
+      allow create: if isSignedIn() && isOwner(incoming().userId) && isValidEnrollment(incoming()) &&
+                    incoming().status == 'pending' &&
+                    exists(/databases/$(database)/documents/academicTerms/$(incoming().termId));
+      
+      allow update: if (hasRole('registrar') && incoming().diff(existing()).affectedKeys().hasOnly(['status'])) ||
+                    (isOwner(existing().userId) && existing().status == 'pending' && 
+                     incoming().diff(existing()).affectedKeys().hasOnly(['courseIds']));
+    }
+
+    match /grades/{gradeId} {
+      allow get: if isOwner(existing().userId) || hasRole('professor') || hasRole('registrar');
+      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || hasRole('professor') || hasRole('registrar'));
+      
+      allow create: if hasRole('professor') && isValidGrade(incoming()) && incoming().status == 'draft';
+      allow update: if (hasRole('professor') && existing().status == 'draft' && isValidGrade(incoming())) ||
+                    (hasRole('registrar') && incoming().diff(existing()).affectedKeys().hasOnly(['numericGrade']));
+    }
+  }
+}
